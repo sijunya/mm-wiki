@@ -340,11 +340,21 @@ func (this *AttachmentController) Download() {
 	}
 	// check space visit_level
 	isVisit, _, _ := this.GetDocumentPrivilege(space)
+	// 空间开启分享时，未登录访客可以下载分享文档内的附件（例如正文里给出的工具/安装包下载链接），
+	// 否则从分享页点击附件会被重定向到登录页，与"分享页可读"的预期不一致
+	if !isVisit && this.UserId == "" && space["is_share"] == fmt.Sprintf("%d", models.Space_Share_True) {
+		isVisit = true
+	}
 	if !isVisit {
 		this.ViewError("您没有权限访问或下载该空间下的资料！")
 	}
 	attachmentFilePath := path.Join(app.DocumentAbsDir, attachment["path"])
 	attachmentName := attachment["name"]
+
+	// 文件不存在时给出友好提示，避免下载到一个空文件
+	if exists, _ := utils.File.PathIsExists(attachmentFilePath); !exists {
+		this.ViewError("附件文件不存在或已被删除！")
+	}
 
 	this.Ctx.Output.Download(attachmentFilePath, attachmentName)
 }

@@ -62,7 +62,16 @@ func (this *TemplateController) Prepare() {
 
 // check is guest allowed without login
 func (this *TemplateController) isGuestAllowed() bool {
-	return this.controllerName == "page" && (this.actionName == "display" || this.actionName == "export")
+	// 分享页与导出：空间开启分享后，未登录访客可直接阅读与导出
+	if this.controllerName == "page" && (this.actionName == "display" || this.actionName == "export") {
+		return true
+	}
+	// 附件下载：分享页正文中的下载链接（如工具/安装包）也属于分享内容，
+	// 允许未登录访客访问，具体是否有权下载由 Download 中的空间分享开关二次校验
+	if this.controllerName == "attachment" && this.actionName == "download" {
+		return true
+	}
+	return false
 }
 
 // check is login
