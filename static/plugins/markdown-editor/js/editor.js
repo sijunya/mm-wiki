@@ -489,6 +489,54 @@
     });
   };
 
+  // ===== 保留作者手工输入的缩进 =====
+  // 常见写法：Word 风格大纲 "1.xxx" 换行后 "    a.xxx"（"1." 后无空格、"a." 不是合法列表标记），
+  // marked 会把整块输出成一个 <p> + <br>，浏览器折叠空白后层级缩进全部丢失。
+  // 这里把行首空白（紧跟在块起始或 <br> 之后）转成等宽占位元素，让预览与编辑区所见一致。
+  MMWikiEditor.preserveIndent = function (root) {
+    if (!root || !document.createTreeWalker) return;
+
+    var skipTags = { PRE: 1, CODE: 1, SVG: 1, SCRIPT: 1, STYLE: 1, TEXTAREA: 1, 'MJX-CONTAINER': 1 };
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null, false);
+    var candidates = [];
+    var node;
+    while ((node = walker.nextNode())) {
+      if (!node.nodeValue || !/^[ \t\u3000]/.test(node.nodeValue)) continue;
+      candidates.push(node);
+    }
+
+    candidates.forEach(function (textNode) {
+      var parent = textNode.parentNode;
+      if (!parent) return;
+
+      // 跳过代码块、公式、图表等预格式化区域
+      var cursor = parent;
+      while (cursor && cursor !== root) {
+        if (cursor.nodeName && skipTags[cursor.nodeName.toUpperCase()]) return;
+        cursor = cursor.parentNode;
+      }
+
+      // 只有行首（块级元素第一个子节点，或紧跟 <br>）的空白才需要还原
+      var prev = textNode.previousSibling;
+      var atLineStart = !prev || (prev.nodeType === 1 && prev.nodeName.toUpperCase() === 'BR');
+      if (!atLineStart) return;
+
+      var matched = /^[ \t\u3000]+/.exec(textNode.nodeValue)[0];
+      var width = 0;
+      for (var i = 0; i < matched.length; i++) {
+        var ch = matched.charAt(i);
+        width += ch === '\t' ? 2 : (ch === '\u3000' ? 1 : 0.5);
+      }
+      if (width < 0.5) return;
+
+      var span = document.createElement('span');
+      span.className = 'md-indent';
+      span.style.width = width + 'em';
+      parent.insertBefore(span, textNode);
+      textNode.nodeValue = textNode.nodeValue.slice(matched.length);
+    });
+  };
+
   // ===== 静态独立 Markdown 渲染管线 (可供浏览页/展示页直接调用) =====
   MMWikiEditor.render = function (raw, targetEl, options) {
     if (!targetEl) return;
@@ -512,6 +560,9 @@
     if (!targetEl.classList.contains('preview-content')) {
       targetEl.classList.add('preview-content');
     }
+
+    // 还原作者手工输入的层级缩进（需在写入 DOM 之后处理）
+    MMWikiEditor.preserveIndent(targetEl);
 
     // 任务列表样式
     targetEl.querySelectorAll('li').forEach(function (li) {

@@ -573,6 +573,13 @@ body.sidebar-open .resizer {
   margin: 4px 0;
 }
 
+/* 行首手工缩进占位：保留纯文本大纲（1. / a. 等非标准列表写法）的层级缩进 */
+.preview-content .md-indent {
+  display: inline-block;
+  height: 1px;
+  vertical-align: baseline;
+}
+
 .preview-content li.task-list-item {
   list-style: none;
   padding-left: 0;
