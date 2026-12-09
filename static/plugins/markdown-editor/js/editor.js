@@ -489,10 +489,17 @@
     });
   };
 
-  // ===== 保留作者手工输入的缩进 =====
-  // 常见写法：Word 风格大纲 "1.xxx" 换行后 "    a.xxx"（"1." 后无空格、"a." 不是合法列表标记），
-  // marked 会把整块输出成一个 <p> + <br>，浏览器折叠空白后层级缩进全部丢失。
-  // 这里把行首空白（紧跟在块起始或 <br> 之后）转成等宽占位元素，让预览与编辑区所见一致。
+  // ===== 还原行首空白（首行缩进 / 手工大纲）=====
+  // 背景：Word 风格大纲 "1.xxx" 换行后 "    a.xxx" 不是合法列表（"1." 后无空格、"a." 不是列表标记），
+  // marked 会输出成一个 <p> + <br>，浏览器按空白折叠规则把行首空格全部吃掉。
+  //
+  // 为什么不直接用 CSS white-space: pre-wrap：
+  //   比例字体里一个空格的宽度约 0.25em，2 个空格只有 7px 左右，和等宽编辑区（约 0.6em/空格）
+  //   对不上，等于只还原了一半。这里用占位元素显式给出与编辑区一致的缩进量，
+  //   单位宽度由 CSS 变量 --md-indent-space 统一控制，改缩进观感只需改那一处。
+  //
+  // 作用范围：仅“行首”（块级元素第一个子节点，或紧跟 <br> 之后），行内空格不动；
+  //          跳过 pre/code/svg/公式，代码块内的缩进保持原样。
   MMWikiEditor.preserveIndent = function (root) {
     if (!root || !document.createTreeWalker) return;
 
@@ -522,16 +529,18 @@
       if (!atLineStart) return;
 
       var matched = /^[ \t\u3000]+/.exec(textNode.nodeValue)[0];
-      var width = 0;
+      // 折算成“半角空格”个数：tab = 2，全角空格 = 2，半角 = 1
+      var units = 0;
       for (var i = 0; i < matched.length; i++) {
         var ch = matched.charAt(i);
-        width += ch === '\t' ? 2 : (ch === '\u3000' ? 1 : 0.5);
+        units += ch === '\t' ? 2 : (ch === '\u3000' ? 2 : 1);
       }
-      if (width < 0.5) return;
+      if (units < 1) return;
 
       var span = document.createElement('span');
       span.className = 'md-indent';
-      span.style.width = width + 'em';
+      span.setAttribute('aria-hidden', 'true');
+      span.style.width = 'calc(var(--md-indent-space, 0.5em) * ' + units + ')';
       parent.insertBefore(span, textNode);
       textNode.nodeValue = textNode.nodeValue.slice(matched.length);
     });

@@ -499,6 +499,11 @@ body.sidebar-open .resizer {
   letter-spacing: -0.01em;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  /* 行首空白的单位宽度：一个半角空格的视觉宽度。
+     取 0.5em 是为了逼近等宽编辑区里一个空格的宽度（约 0.6em），让预览/分享页与编辑区所见一致；
+     比例字体自带的空格只有约 0.25em，直接用原生空格会显得缩进不足。
+     想整体加宽或收窄缩进，只改这一个值即可。 */
+  --md-indent-space: 0.5em;
 }
 
 .preview-content *,
@@ -573,7 +578,8 @@ body.sidebar-open .resizer {
   margin: 4px 0;
 }
 
-/* 行首手工缩进占位：保留纯文本大纲（1. / a. 等非标准列表写法）的层级缩进 */
+/* 行首手工缩进占位：还原纯文本大纲（1. / a. 等非标准列表写法）的层级缩进，
+   宽度由 JS 按 --md-indent-space 计算，这里只负责让它成为可占宽的独立盒 */
 .preview-content .md-indent {
   display: inline-block;
   height: 1px;
