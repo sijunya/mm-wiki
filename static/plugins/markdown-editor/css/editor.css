@@ -609,6 +609,14 @@ body.sidebar-open .resizer {
   padding: 2px 6px;
   border-radius: 4px;
   color: var(--accent);
+  tab-size: 4;
+}
+
+/* 行内代码：默认 HTML 会把连续空格折叠成一个，这里按代码语义保留（不作用于 pre 内的代码块，
+   代码块仍由 pre 的 white-space: pre + 横向滚动负责） */
+.preview-content :not(pre) > code {
+  white-space: pre-wrap;
+  white-space: break-spaces;
 }
 
 .preview-content pre {
@@ -619,6 +627,7 @@ body.sidebar-open .resizer {
   border-radius: var(--radius);
   overflow-x: auto;
   position: relative;
+  tab-size: 4;
 }
 
 .preview-content pre code {

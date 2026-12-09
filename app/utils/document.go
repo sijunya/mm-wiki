@@ -691,6 +691,10 @@ func (d *document) GenerateStandaloneHTML(title string, spaceName string, author
             background-color: #eff1f3;
             border-radius: 4px;
             color: #24292e;
+            tab-size: 4;
+            /* 行内代码保留连续空格；代码块由下面的 pre code 覆盖为 white-space: pre */
+            white-space: pre-wrap;
+            white-space: break-spaces;
         }
 
         .markdown-body pre {
@@ -710,6 +714,7 @@ func (d *document) GenerateStandaloneHTML(title string, spaceName string, author
             border: 0;
             word-break: normal;
             white-space: pre;
+            tab-size: 4;
         }
 
         .code-copy-btn {
