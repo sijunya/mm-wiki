@@ -8,6 +8,7 @@ import (
 	"io/ioutil"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -51,7 +52,7 @@ func (d *document) GetPageFileByParentPath(name string, docType int, parentPath 
 	return
 }
 
-//get document path by spaceName
+// get document path by spaceName
 func (d *document) GetDefaultPageFileBySpaceName(name string) string {
 	return fmt.Sprintf("%s/%s%s", name, Document_Default_FileName, Document_Page_Suffix)
 }
@@ -333,9 +334,110 @@ func (d *document) GetSnapshotFileSize(spaceId string, documentId string, logDoc
 	return 0
 }
 
+// 行首空白的位置：紧跟 <br />（源码换行）或块级元素起始标签之后
+var indentAnchorRe = regexp.MustCompile(`(?is)(<br\s*/?>|<p>|<li>|<td[^>]*>|<th[^>]*>|<h[1-6][^>]*>)\s*?([ \t\x{00a0}]+)`)
+
+// 代码块整段匹配，其中的缩进不能被改写
+var preBlockRe = regexp.MustCompile(`(?is)<pre\b[^>]*>.*?</pre>`)
+
+// 紧邻块级标签的 <br /> 没有意义（块元素本身就换行），保留会在列表项里多出一个空行
+var redundantBrRe = regexp.MustCompile(`(?is)<br\s*/?>\s*(</?(?:p|li|ol|ul|td|th|h[1-6]|blockquote|pre|table|hr|div)\b)`)
+
+// 带空格的列表标记行（"1. " / "a. "），其缩进属于语法结构，不能改写
+var listMarkerLineRe = regexp.MustCompile(`^(?:\d{1,9}[.)]|[a-zA-Z][.)])\s`)
+
+// protectLeadingSpaces 把段落行首 1~3 个半角空格换成不换行空格（U+00A0）。
+// blackfriday 解析时会剥掉块首最多 3 个空格，导致每个大纲块的第一行少一级缩进；
+// 换成 nbsp 既保住了缩进，也不会影响标题、列表、引用、表格等结构行的识别。
+// 4 个及以上空格属于代码块语法，原样保留。
+func protectLeadingSpaces(markdown string) string {
+	if !strings.Contains(markdown, "\n ") && !strings.HasPrefix(markdown, " ") {
+		return markdown
+	}
+	lines := strings.Split(markdown, "\n")
+	inFence := false
+	for i, line := range lines {
+		trimmed := strings.TrimLeft(line, " ")
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			inFence = !inFence
+			continue
+		}
+		if inFence {
+			continue
+		}
+		indent := len(line) - len(trimmed)
+		if indent < 1 || indent > 3 || trimmed == "" {
+			continue
+		}
+		switch trimmed[0] {
+		case '#', '>', '|', '-', '*', '+', '=', '~', '<', '`':
+			continue
+		}
+		if listMarkerLineRe.MatchString(trimmed) {
+			continue
+		}
+		lines[i] = strings.Repeat("\u00a0", indent) + trimmed
+	}
+	return strings.Join(lines, "\n")
+}
+
+// preserveIndentHTML 把渲染结果中行首的空白换成等宽占位元素。
+// 与前端 MMWikiEditor.preserveIndent 同一套规则（半角空格 0.5em，tab 与全角空格 1em），
+// 让离线导出的缩进观感与预览、分享页一致；<pre> 代码块内不做处理。
+func preserveIndentHTML(rendered string) string {
+	if !strings.ContainsAny(rendered, " \t") {
+		return rendered
+	}
+
+	// 先把代码块整段摘出，避免改动其中的缩进
+	preserved := make([]string, 0, 8)
+	rendered = preBlockRe.ReplaceAllStringFunc(rendered, func(block string) string {
+		preserved = append(preserved, block)
+		return fmt.Sprintf("\x00pre%d\x00", len(preserved)-1)
+	})
+
+	// 清掉紧贴块级标签的换行符，避免列表项里多出空行
+	rendered = redundantBrRe.ReplaceAllString(rendered, "$1")
+
+	rendered = indentAnchorRe.ReplaceAllStringFunc(rendered, func(match string) string {
+		sub := indentAnchorRe.FindStringSubmatch(match)
+		if len(sub) < 3 {
+			return match
+		}
+		units := 0
+		for _, ch := range sub[2] {
+			if ch == '\t' || ch == '\u3000' {
+				units += 2
+			} else {
+				units++
+			}
+		}
+		if units == 0 {
+			return sub[1]
+		}
+		return sub[1] + fmt.Sprintf(
+			`<span class="md-indent" aria-hidden="true" style="display:inline-block;height:1px;width:%.2fem"></span>`,
+			float64(units)*0.5,
+		)
+	})
+
+	// 还原代码块
+	for i, block := range preserved {
+		rendered = strings.Replace(rendered, fmt.Sprintf("\x00pre%d\x00", i), block, 1)
+	}
+	return rendered
+}
+
 // GenerateStandaloneHTML converts markdown content into an offline standalone single-page HTML file
 func (d *document) GenerateStandaloneHTML(title string, spaceName string, author string, updateTime string, markdownContent string) string {
-	renderedHtml := string(blackfriday.Run([]byte(markdownContent)))
+	// 扩展与前端 marked（gfm + breaks）对齐：CommonExtensions 基础上补 HardLineBreak，
+	// 否则源码里的换行会被当成软换行，多行内容会并成一行
+	renderedHtml := string(blackfriday.Run(
+		[]byte(protectLeadingSpaces(markdownContent)),
+		blackfriday.WithExtensions(blackfriday.CommonExtensions|blackfriday.HardLineBreak),
+	))
+	// 还原行首空白（首行缩进 / 手工大纲），与预览、分享页保持一致
+	renderedHtml = preserveIndentHTML(renderedHtml)
 	safeTitle := html.EscapeString(title)
 	safeSpace := html.EscapeString(spaceName)
 	safeAuthor := html.EscapeString(author)
@@ -1233,5 +1335,3 @@ func (d *document) GenerateStandaloneHTML(title string, spaceName string, author
 
 	return res
 }
-
-
